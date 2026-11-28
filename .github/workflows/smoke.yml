@@ -1,0 +1,22 @@
+name: Linux smoke test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [minimal, full]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n bootstrap.sh && bash -n roles/workspace/files/bin/dws
+      - run: python3 -m unittest discover -s tests -v
+      - run: ./bootstrap.sh --profile '${{ matrix.profile }}'
+      - run: ~/.local/bin/dws doctor
+      - run: ~/.local/bin/dws edit --headless '+qa'
+      - if: matrix.profile == 'full'
+        run: ~/.local/bin/dws sync
+      - run: ./bootstrap.sh --profile '${{ matrix.profile }}' --no-warmup

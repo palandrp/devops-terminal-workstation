@@ -1,0 +1,24 @@
+---
+- name: DevOps terminal workstation
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: false
+  vars:
+    dws_profile: full
+    dws_warmup: true
+    dws_home: "{{ ansible_env.HOME }}"
+    dws_data: "{{ ansible_env.XDG_DATA_HOME | default(dws_home + '/.local/share', true) }}/dws"
+    dws_config: "{{ ansible_env.XDG_CONFIG_HOME | default(dws_home + '/.config', true) }}"
+  pre_tasks:
+    - name: Validate platform and profile
+      ansible.builtin.assert:
+        that:
+          - dws_profile in ['full', 'minimal']
+          - ansible_os_family in ['Debian', 'RedHat']
+          - ansible_architecture in ['x86_64', 'aarch64']
+          - ansible_user_uid | int != 0
+  roles:
+    - packages
+    - toolchain
+    - workspace

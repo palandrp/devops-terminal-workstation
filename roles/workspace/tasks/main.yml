@@ -1,0 +1,78 @@
+---
+- name: Create namespaced workspace directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - "{{ dws_home }}/.local/bin"
+    - "{{ dws_config }}/dws"
+    - "{{ dws_config }}/dws-nvim-full"
+    - "{{ dws_config }}/dws-nvim-minimal"
+- name: Install private launcher (backup any replaced file)
+  ansible.builtin.copy:
+    src: bin/dws
+    dest: "{{ dws_home }}/.local/bin/dws"
+    mode: '0755'
+    backup: true
+- name: Deploy namespaced tmux configuration
+  ansible.builtin.copy:
+    src: tmux/tmux.conf
+    dest: "{{ dws_config }}/dws/tmux.conf"
+    mode: '0644'
+    backup: true
+- name: Deploy plugin-free Neovim profile
+  ansible.builtin.copy:
+    src: nvim-minimal/init.lua
+    dest: "{{ dws_config }}/dws-nvim-minimal/init.lua"
+    mode: '0644'
+    backup: true
+- name: Deploy LazyVim profile
+  ansible.builtin.copy:
+    src: nvim-full/
+    dest: "{{ dws_config }}/dws-nvim-full/"
+    mode: preserve
+    backup: true
+  when: dws_profile == 'full'
+- name: Check for committed plugin lock
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/locks/lazy-lock.json"
+  register: dws_lock
+  when: dws_profile == 'full'
+- name: Apply committed plugin lock
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/locks/lazy-lock.json"
+    dest: "{{ dws_config }}/dws-nvim-full/lazy-lock.json"
+    mode: '0644'
+    backup: true
+  when: dws_profile == 'full' and dws_lock.stat.exists
+- name: Initialize full profile plugins
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - '600'
+      - "{{ dws_home }}/.local/bin/dws"
+      - sync
+  environment:
+    DWS_PROFILE: full
+  register: dws_warmup_result
+  changed_when: false
+  failed_when: false
+  when: dws_profile == 'full' and dws_warmup | bool
+- name: Report plugin initialization problems
+  ansible.builtin.debug:
+    msg: 'Plugin initialization did not complete; rerun dws sync and use dws doctor. {{ dws_warmup_result.stderr | default("") }}'
+  when: dws_profile == 'full' and dws_warmup | bool and dws_warmup_result.rc != 0
+- name: Activate selected profile
+  ansible.builtin.copy:
+    content: "{{ dws_profile }}\n"
+    dest: "{{ dws_config }}/dws/profile"
+    mode: '0644'
+- name: Validate installed editor in clean mode
+  ansible.builtin.command:
+    argv:
+      - "{{ dws_data }}/bin/nvim"
+      - --clean
+      - --headless
+      - '+qa'
+  changed_when: false

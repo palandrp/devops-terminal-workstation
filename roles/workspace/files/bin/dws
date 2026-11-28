@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# DevOps Terminal Workstation managed launcher
+set -Eeuo pipefail
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+data=${XDG_DATA_HOME:-$HOME/.local/share}/dws
+profile=${DWS_PROFILE:-$(cat "$config/dws/profile" 2>/dev/null || echo minimal)}
+[[ $profile == full || $profile == minimal ]] || { echo 'Invalid DWS_PROFILE' >&2; exit 2; }
+export NVIM_APPNAME=dws-nvim-$profile
+export DWS_PROFILE=$profile DWS_TMUX_CONFIG="$config/dws/tmux.conf"
+# A minimal session does not expose DWS-installed full tooling, even if retained on disk.
+if [[ $profile == minimal ]]; then
+  export PATH="$(dirname -- "$(readlink -f -- "$data/bin/nvim")"):$HOME/.local/bin:$PATH"
+else
+  export PATH="$data/bin:$HOME/.local/bin:$PATH"
+fi
+export EDITOR=nvim VISUAL=nvim
+nvim="$data/bin/nvim"
+[[ -f "$config/$NVIM_APPNAME/init.lua" && -x "$nvim" ]] || { echo "Profile $profile not installed. Run bootstrap.sh --profile $profile." >&2; exit 1; }
+command=${1:-open}; (($# == 0)) || shift
+case "$command" in
+  edit|e) exec "$nvim" "$@";;
+  shell) exec "${SHELL:-/bin/bash}";;
+  doctor)
+    printf 'DWS profile: %s\nConfig: %s/%s\n' "$profile" "$config" "$NVIM_APPNAME"
+    for tool in nvim tmux git rg fd node npm tree-sitter lazygit k9s lazydocker btop fzf shellcheck kubectl helm terraform ansible-playbook aws docker; do
+      if command -v "$tool" >/dev/null; then printf 'OK   %-19s %s\n' "$tool" "$(command -v "$tool")"; else printf 'MISS %s (may be optional)\n' "$tool"; fi
+    done
+    "$nvim" --version | sed -n '1p'
+    tmux -V
+    if [[ $profile == full ]]; then
+      [[ ! -f "$config/$NVIM_APPNAME/lazy-lock.json" ]] || printf 'Plugin lock exists\n'
+      printf 'Inside editor: :LazyHealth, :Mason, :checkhealth\n'
+    fi;;
+  sync)
+    [[ $profile == full ]] || { echo 'Only full profile has plugins'; exit 2; }
+    # Lazy install preserves existing lock pins. Restore checks out commits recorded in lock.
+    "$nvim" --headless '+Lazy! install' '+Lazy! restore' '+qa';;
+  lock)
+    [[ $profile == full && $# == 1 ]] || { echo 'Usage: DWS_PROFILE=full dws lock /path/to/repository'; exit 2; }
+    [[ -f $1/locks/tools.json ]] || { echo 'Not a DWS repository'; exit 2; }
+    cp -- "$config/$NVIM_APPNAME/lazy-lock.json" "$1/locks/lazy-lock.json"
+    echo 'Lock copied. Review and commit locks/lazy-lock.json.';;
+  list) exec tmux -L "dws-$profile" list-sessions;;
+  open)
+    [[ $# -le 1 ]] || { echo 'Usage: dws open [directory]'; exit 2; }
+    root=$(cd -- "${1:-.}" && pwd -P)
+    name=$(basename -- "$root" | tr -cs '[:alnum:]_-' '_'); name=${name:0:45}
+    hash=$(printf '%s' "$root" | sha256sum); name="${name:-project}-${hash:0:8}"
+    tm=(tmux -L "dws-$profile" -f "$DWS_TMUX_CONFIG")
+    if [[ -n ${TMUX:-} ]]; then
+      socket=${TMUX%%,*}
+      if [[ ${socket##*/} != dws-$profile ]]; then
+        echo 'Detach from your other tmux session first, or use dws edit.' >&2; exit 1
+      fi
+    fi
+    if ! "${tm[@]}" has-session -t "=$name" 2>/dev/null; then
+      "${tm[@]}" new-session -d -s "$name" -n dev -c "$root" 'dws edit .; exec "${SHELL:-/bin/bash}"'
+      "${tm[@]}" split-window -v -l 25% -t "=$name:dev" -c "$root"
+      for window in git k8s infra logs ssh tests; do
+        "${tm[@]}" new-window -d -t "=$name:" -n "$window" -c "$root"
+      done
+      "${tm[@]}" select-window -t "=$name:dev"
+      "${tm[@]}" select-pane -t "=$name:dev.1"
+    fi
+    if [[ -n ${TMUX:-} ]]; then exec "${tm[@]}" switch-client -t "=$name"; fi
+    exec "${tm[@]}" attach-session -t "=$name";;
+  -h|--help|help)
+    cat <<'HELP'
+Usage: dws [open [directory] | edit [files] | shell | doctor | sync | lock REPO | list]
+DWS_PROFILE=full|minimal overrides the active profile. Profiles use separate tmux servers.
+Prefix Ctrl-a: d detach, c window, | horizontal split, - vertical split, r reload.
+HELP
+    ;;
+  *) echo "Unknown command: $command (see dws help)" >&2; exit 2;;
+esac

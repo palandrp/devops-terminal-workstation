@@ -1,0 +1,44 @@
+---
+- name: Install base packages on Debian family
+  become: true
+  ansible.builtin.apt:
+    name: [git, curl, ca-certificates, tmux, unzip, xz-utils, tar, gzip, vim, python3, jq]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_os_family == 'Debian'
+- name: Install base packages on Red Hat family
+  become: true
+  ansible.builtin.dnf:
+    name: [git, curl, ca-certificates, tmux, unzip, xz, tar, gzip, vim-enhanced, python3, jq]
+    state: present
+  when: ansible_os_family == 'RedHat'
+- name: Install full build dependencies on Debian family
+  become: true
+  ansible.builtin.apt:
+    name: [build-essential, python3-venv, python3-pip, pkg-config, ripgrep, fd-find, fzf, shellcheck]
+    state: present
+  when: ansible_os_family == 'Debian' and dws_profile == 'full'
+- name: Install full build dependencies on Red Hat family
+  become: true
+  ansible.builtin.dnf:
+    name: [gcc, gcc-c++, make, python3-pip, pkgconf-pkg-config]
+    state: present
+  when: ansible_os_family == 'RedHat' and dws_profile == 'full'
+- name: Install optional monitoring tool on Debian family
+  become: true
+  ansible.builtin.apt:
+    name: btop
+    state: present
+  register: dws_btop
+  failed_when: false
+  when: ansible_os_family == 'Debian' and dws_profile == 'full'
+- name: Install optional monitoring and fuzzy finder on Red Hat family
+  become: true
+  ansible.builtin.dnf:
+    name: "{{ item }}"
+    state: present
+  loop: [btop, fzf, ShellCheck]
+  register: dws_optional_rpm
+  failed_when: false
+  when: ansible_os_family == 'RedHat' and dws_profile == 'full'

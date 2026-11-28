@@ -1,0 +1,22 @@
+---
+- name: Create private tool directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - "{{ dws_data }}"
+    - "{{ dws_data }}/bin"
+    - "{{ dws_data }}/tools"
+- name: Download verified user-space tools
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/scripts/install_tools.py"
+      - "{{ dws_data }}"
+      - "{{ dws_profile }}"
+  register: dws_tool_result
+  changed_when: "'INSTALLED ' in dws_tool_result.stdout"
+- name: Show tool installation report
+  ansible.builtin.debug:
+    msg: "{{ dws_tool_result.stdout_lines }}"

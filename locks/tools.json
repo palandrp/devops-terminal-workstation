@@ -1,0 +1,87 @@
+{
+  "neovim": {
+    "repo": "neovim/neovim",
+    "tag": "v0.12.5",
+    "asset": "nvim-linux-{cpu}.tar.gz",
+    "tree": "nvim-linux-{cpu}",
+    "links": {
+      "nvim": "bin/nvim"
+    },
+    "required": true,
+    "profiles": [
+      "full",
+      "minimal"
+    ]
+  },
+  "ripgrep": {
+    "repo": "BurntSushi/ripgrep",
+    "tag": "15.1.0",
+    "asset": "ripgrep-15.1.0-{rust}-unknown-linux-{rg_libc}.tar.gz",
+    "member": "rg",
+    "required": true,
+    "profiles": [
+      "full"
+    ],
+    "links": {
+      "rg": "ripgrep"
+    }
+  },
+  "fd": {
+    "repo": "sharkdp/fd",
+    "tag": "v10.3.0",
+    "asset": "fd-v10.3.0-{rust}-unknown-linux-{fd_libc}.tar.gz",
+    "member": "fd",
+    "required": true,
+    "profiles": [
+      "full"
+    ]
+  },
+  "tree-sitter": {
+    "repo": "tree-sitter/tree-sitter",
+    "tag": "v0.26.10",
+    "asset": "tree-sitter-cli-linux-{nodecpu}.zip|tree-sitter-linux-{nodecpu}.gz|tree-sitter-cli-linux-{nodecpu}.gz",
+    "member": "tree-sitter",
+    "required": true,
+    "profiles": [
+      "full"
+    ]
+  },
+  "node": {
+    "tag": "v22.23.3",
+    "source": "node",
+    "required": true,
+    "profiles": [
+      "full"
+    ]
+  },
+  "lazygit": {
+    "repo": "jesseduffield/lazygit",
+    "tag": "v0.66.3",
+    "asset": "lazygit_0.66.3_linux_{cpu}.tar.gz",
+    "member": "lazygit",
+    "required": false,
+    "profiles": [
+      "full"
+    ]
+  },
+  "k9s": {
+    "repo": "derailed/k9s",
+    "tag": "v0.50.16",
+    "asset": "k9s_Linux_{go}.tar.gz",
+    "member": "k9s",
+    "required": false,
+    "profiles": [
+      "full"
+    ]
+  },
+  "lazydocker": {
+    "repo": "jesseduffield/lazydocker",
+    "tag": "v0.25.2",
+    "asset": "lazydocker_0.25.2_Linux_{cpu}.tar.gz",
+    "member": "lazydocker",
+    "required": false,
+    "profiles": [
+      "full"
+    ]
+  }
+}
