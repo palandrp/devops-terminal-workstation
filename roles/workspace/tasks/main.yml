@@ -55,19 +55,8 @@
       - sync
   environment:
     DWS_PROFILE: full
-  register: dws_warmup_result
   changed_when: false
-  failed_when: false
   when: dws_profile == 'full' and dws_warmup | bool
-- name: Report plugin initialization problems
-  ansible.builtin.debug:
-    msg: 'Plugin initialization did not complete; rerun dws sync and use dws doctor. {{ dws_warmup_result.stderr | default("") }}'
-  when: dws_profile == 'full' and dws_warmup | bool and dws_warmup_result.rc != 0
-- name: Activate selected profile
-  ansible.builtin.copy:
-    content: "{{ dws_profile }}\n"
-    dest: "{{ dws_config }}/dws/profile"
-    mode: '0644'
 - name: Validate installed editor in clean mode
   ansible.builtin.command:
     argv:
@@ -76,3 +65,8 @@
       - --headless
       - '+qa'
   changed_when: false
+- name: Activate selected profile
+  ansible.builtin.copy:
+    content: "{{ dws_profile }}\n"
+    dest: "{{ dws_config }}/dws/profile"
+    mode: '0644'

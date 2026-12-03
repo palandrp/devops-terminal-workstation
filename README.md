@@ -1,97 +1,93 @@
-# DevOps Terminal Workstation — v0.1.0
+# DevOps Terminal Workstation
 
-Portable Linux terminal workspace: Neovim + LazyVim + tmux, provisioned with Ansible. Full workstation and plugin-free minimal profiles. Designed for normal, sudo-capable users on trusted Linux machines (including WSL2), not production cluster nodes by default.
+Neovim, LazyVim and tmux provisioned with Ansible for Linux and WSL2.
 
-## Quick start
+## Installation
 
-Extract this repository into the **Linux filesystem**, not `/mnt/c` under WSL:
+Target platforms: Ubuntu 22.04/24.04, Debian 12/13, Oracle Linux and RHEL-compatible 9; x86_64/ARM64. Requires a non-root user with sudo, updated system packages and internet access. OL9 requires Python 3.11 packages. Fedora, older distributions, musl and air-gapped environments are not validated. Keep the repository on the Linux filesystem under WSL2.
 
-```bash
-cd ~/devops-terminal-workstation
-./bootstrap.sh --profile full
+```sh
+./bootstrap.sh --profile full   # workstation
+# ./bootstrap.sh --profile minimal  # remote host
 export PATH="$HOME/.local/bin:$PATH"
 dws doctor
 cd ~/your-project
 dws
 ```
 
-Or use `~/.local/bin/dws` directly. For repeated use, add `export PATH="$HOME/.local/bin:$PATH"` to your own shell startup file. The installer deliberately does not edit shell startup files. For Bash this is typically `~/.bashrc`.
+Full installation initializes plugins; `--no-warmup` defers this step to `dws sync`. Use a UTF-8 terminal with a Nerd Font for the Full UI. Add the PATH export to your shell configuration if needed.
 
-Remote server / low-resource VM:
-
-```bash
-./bootstrap.sh --profile minimal
-dws open /path/to/project
-```
-
-Use `--no-warmup` to postpone plugin initialization (Full only). `dws sync` retries plugin installation. On a first launch, wait for Lazy/Mason to finish downloads; use `:LazyHealth` and `:Mason` to see issues. Open representative files and verify language servers with `:LspInfo` or `:checkhealth vim.lsp`. Language tools can require Go, Python venv, Java or other language-specific prerequisites. For Go debugging, install Go separately; Docker/AWS/Kubernetes/Terraform CLIs and credentials are deliberately not provisioned.
-
-## Profiles
-
-| Feature | Full | Minimal |
+| Component | Full | Minimal |
 |---|---|---|
-| Neovim, tmux, git, jq | yes | yes |
-| LazyVim, syntax, LSP, autocomplete, Git UI | yes | no |
-| Language extras: YAML, Helm, Ansible, Terraform, Docker, Go, Python, JSON, Markdown | yes | no |
-| DAP/testing framework | yes; adapters/toolchains vary | no |
-| Node, Tree-sitter CLI, rg/fd | yes | no new installs |
-| K9s, Lazygit, Lazydocker | best effort | no new installs |
-| Existing configs untouched | yes | yes |
+| Neovim, tmux, Git, jq, syntax highlighting | Yes | Yes |
+| LazyVim, LSP, completion, Git UI, DAP, tests | Yes | No |
+| Node.js, Tree-sitter CLI, rg, fd | Yes | No new installs |
+| Lazygit, K9s, Lazydocker, btop | Optional | No new installs |
 
-Use `DWS_PROFILE=minimal dws edit file.yaml` on a Full host. Reinstalling another profile does not uninstall packages or kill sessions. Full and Minimal have independent Neovim data/config and separate tmux sockets. `dws open` creates or reattaches a session identified by the project path, with editor, shell and separate Git/K8s/infra/logs/SSH/tests windows. Operational commands are never run automatically against a cluster.
+Both profiles use independent Neovim namespaces and tmux sockets. `DWS_PROFILE=minimal dws edit file.yaml` overrides the active profile. Reinstalling either profile retains existing sessions and packages.
 
-## Daily usage
+## Usage
 
-```bash
-dws                      # current project workspace
-dws open ~/src/my-app    # specific project
-dws edit values.yaml    # direct editor, no new tmux session
-dws doctor              # installed tool paths and basic health
-dws list                # sessions for active profile
-dws sync                # install/restore full plugins
-```
-
-| Key | Action |
+| Command | Action |
 |---|---|
-| Ctrl-a d | detach tmux (processes keep running while host survives) |
-| Ctrl-a 1..7 | switch project windows |
-| Ctrl-a w | choose window |
-| Ctrl-a \| / Ctrl-a - | split right / below |
-| Ctrl-a h/j/k/l | select pane |
-| Ctrl-a r | reload private tmux config |
-| Space Space | LazyVim search files |
-| Space e | LazyVim file explorer |
-| Space / | LazyVim search text |
-| gd / gr / K | definition / references / hover, where LSP supports |
-| Space D h | Neovim health |
-| Space D m | Mason UI |
-| Space D l | Lazy UI |
-| Space c f | format explicitly (if supported) |
+| `dws [open [directory]]` | Create or attach project session |
+| `dws edit [files]` | Open Neovim directly |
+| `dws shell` | Shell with DWS environment |
+| `dws list` | List sessions in the active profile |
+| `dws doctor` | Check required paths/tools; exit 1 on failure |
+| `dws sync` | Install/restore Full plugins |
+| `dws lock REPO` | Copy resolved plugin lock into repository |
 
-Minimal supports `Space e` explorer, `Space w` save, `Space q` quit, `Space t` terminal, `Space ff` Vim find. Smart Ctrl-h/j/k/l pane integration is for Full; use prefix h/j/k/l in Minimal for tmux.
+Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `logs`, `ssh` and `tests` windows. Only `dev` starts the editor. Detach preserves running processes across SSH disconnects, not host reboots. Terminate a session with `tmux -L dws-full kill-session -t SESSION` (use `dws-minimal` for Minimal).
 
-## Supported environment and constraints
+| tmux (`Ctrl-a`, then) | LazyVim (`Space` = leader) |
+|---|---|
+| `d` detach; `w` list windows | `Space Space` find files; `Space e` explorer |
+| `1..7` switch windows; `c` new window | `Space /` search; `Space ,` buffers |
+| `\|` split right; `-` split below | `gd` definition; `gr` references; `K` hover |
+| `h/j/k/l` select pane; `r` reload config | `Space c f` format; `Space D h` health |
 
-Design targets: Ubuntu 22.04/24.04, Debian 12/13, Oracle Linux / RHEL-compatible 9, x86_64 and aarch64, with sudo, current system updates, GitHub/Node/PyPI/npm access. Fedora may work but is not tested. Not universal Linux support: Alpine/musl, older glibc, air-gapped hosts, non-sudo accounts and root are not supported. Oracle Linux 9 needs available Python 3.11 packages for the Ansible controller; if unavailable update the host or use a supported distro. Old tmux or compiler versions may limit Full. Use a UTF-8 terminal with Nerd Font installed on the client for correct icon rendering. WSL clipboard integration is deliberately not forced. No Microsoft editor is installed; some third-party language tools may be Microsoft-origin, e.g. JSON LSP or debugger adapters.
+Full supports cross-pane `Ctrl-h/j/k/l`, `Space D m` (Mason), `Space D l` (Lazy). Minimal: `Space e/w/q/t/ff` for explorer/save/quit/terminal/find.
 
-## Ownership and changes
+## Toolchain
 
-- Bootstrap installs OS packages via sudo; Ansible roles manage dependencies and user files. No `curl | bash`, no root-run editor, no modification of current Kubernetes config, SSH credentials, Git settings, shell config, or existing Vim/Neovim/tmux namespaces.
-- Namespaced config: `~/.config/dws`, `~/.config/dws-nvim-full`, `~/.config/dws-nvim-minimal`. Data/tools: `~/.local/share/dws`. XDG overrides honored. Launcher: `~/.local/bin/dws`. The launcher and managed config are backed up on replacement; keep custom edits in profile `local.lua` or the repository.
-- Do not run on a machine with a pre-existing unrelated `dws` command without reviewing collision risk. The installer may replace the launcher, retaining a backup.
-- Full installs and executes upstream plugins and downloads binaries. Trust the selected upstream projects; use Minimal on sensitive hosts or use policy-approved packages instead.
-- See [version policy](locks/README.md), [operations](docs/OPERATIONS.md) and [validation](docs/VALIDATION.md).
+Full enables language integrations for Ansible, Docker, Go, Helm, JSON, Markdown, Python, Terraform, YAML and Bash. YAML schema associations cover Kubernetes 1.35 manifests under `k8s/` and `manifests/`, GitHub Actions and GitLab CI. Add CRD schemas as needed; validate Helm templates with `helm lint` / `helm template`. Format on save is disabled.
 
-## After first successful installation
+Infrastructure CLIs, credentials, language runtimes and debug adapters may require separate installation. Check `:LazyHealth`, `:Mason`, `:checkhealth vim.lsp` and the relevant filetypes. `dws doctor` checks paths and CLI availability, not LSP or debugger readiness. No infrastructure commands run automatically.
 
-Create your own private Git repository, push this project, and capture the plugin lock:
+## Managed paths
 
-```bash
-dws lock "$PWD" # execute from this repo, Full profile
+| Path (default XDG locations) | Contents |
+|---|---|
+| `~/.config/dws/` | Active profile, tmux config |
+| `~/.config/dws-nvim-{full,minimal}/` | Neovim configuration |
+| `~/.local/share/dws/` | Versioned tools, symlinks, Ansible venv |
+| `~/.local/bin/dws` | Launcher |
+
+Existing default Vim, Neovim, tmux, shell, Git, SSH and Kubernetes configuration is not modified. Managed files are backed up on replacement, including a pre-existing launcher. Put local editor overrides in the profile's `local.lua` or version them in this repository. XDG config/data overrides are supported.
+
+Bootstrap uses sudo for system packages. Upstream binaries and plugins run as the installing user. Network access: distro repositories, PyPI, GitHub, nodejs.org and language package registries. Use approved dependencies and read-only kubeconfigs on sensitive systems.
+
+## Updates and rollback
+
+`locks/tools.json` pins upstream release versions. Downloaded archives are checked against SHA256 from GitHub release metadata or Node SHASUMS; digests are not independently pinned in the repository. System rg/fd may take precedence. System packages, Mason tools and parser grammars are not locked. LazyVim and lazy.nvim use release tags.
+
+After a successful Full installation, capture the plugin commits:
+
+```sh
+DWS_PROFILE=full dws lock "$PWD"
 git add locks/lazy-lock.json
-git commit -m 'Lock full workstation plugins'
+git commit -m 'Lock Neovim plugins'
 ```
 
-On subsequent hosts: clone your repository and execute `./bootstrap.sh --profile full` or `--profile minimal`. There is no remote URL preconfigured; you own the repository. See `docs/OPERATIONS.md` for update and rollback notes.
+Bootstrap restores a committed plugin lock. Test updates on a branch; use `:Lazy update` and recapture the lock. To roll back, check out the previous repository commit and rerun bootstrap; retain its plugin lock. Versioned binary payloads remain on disk. Restart affected sessions to refresh their environment.
 
-Optional `btop` is attempted via distro packages, without enabling extra RPM repositories. Yazi, Atuin, tmux-resurrect/continuum and AI assistants are deferred from v0.1.0; the initial release favors a small working base. tmux session persistence is live-process persistence, not reboot restoration.
+## Validation
+
+CI: `.github/workflows/smoke.yml`. Run `python3 -m unittest discover -s tests -v` locally. Before deployment standardization, verify both profiles on each target OS/architecture: repeat bootstrap, start Neovim, check Full language integrations, detach/reattach tmux, and confirm existing configuration remains unchanged. Live installation and plugin integration are not yet confirmed.
+
+## Removal
+
+Exit DWS sessions, then archive/remove the managed paths above and the `dws-nvim-full` / `dws-nvim-minimal` directories under XDG data, state and cache. System packages are retained; remove them separately if unused.
+
+License: Apache-2.0.

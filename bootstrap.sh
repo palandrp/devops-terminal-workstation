@@ -40,5 +40,9 @@ fi
 cd "$ROOT"
 ANSIBLE_CONFIG="$ROOT/ansible.cfg" "$runner" -i localhost, -c local site.yml \
   -e "dws_profile=$profile" -e "{\"dws_warmup\":$warmup}" -e ansible_python_interpreter=/usr/bin/python3
-printf '\nReady: %s\n' "$HOME/.local/bin/dws"
+if [[ $profile == full && $warmup == false ]]; then
+  printf '\nFull profile installed; plugin initialization pending. Run: dws sync\n'
+else
+  printf '\nInstalled: %s (%s)\n' "$HOME/.local/bin/dws" "$profile"
+fi
 printf 'Run: export PATH="$HOME/.local/bin:$PATH"; dws\n'

@@ -9,32 +9,86 @@ export NVIM_APPNAME=dws-nvim-$profile
 export DWS_PROFILE=$profile DWS_TMUX_CONFIG="$config/dws/tmux.conf"
 # A minimal session does not expose DWS-installed full tooling, even if retained on disk.
 if [[ $profile == minimal ]]; then
-  export PATH="$(dirname -- "$(readlink -f -- "$data/bin/nvim")"):$HOME/.local/bin:$PATH"
+  if resolved=$(readlink -f -- "$data/bin/nvim") && [[ -x $resolved ]]; then
+    export PATH="$(dirname -- "$resolved"):$HOME/.local/bin:$PATH"
+  else
+    export PATH="$HOME/.local/bin:$PATH"
+  fi
 else
   export PATH="$data/bin:$HOME/.local/bin:$PATH"
 fi
 export EDITOR=nvim VISUAL=nvim
 nvim="$data/bin/nvim"
-[[ -f "$config/$NVIM_APPNAME/init.lua" && -x "$nvim" ]] || { echo "Profile $profile not installed. Run bootstrap.sh --profile $profile." >&2; exit 1; }
 command=${1:-open}; (($# == 0)) || shift
+case "$command" in
+  doctor|help|-h|--help) ;;
+  *) [[ -f "$config/$NVIM_APPNAME/init.lua" && -x "$nvim" ]] || {
+    echo "Profile $profile not installed. Run bootstrap.sh --profile $profile." >&2; exit 1;
+  };;
+esac
 case "$command" in
   edit|e) exec "$nvim" "$@";;
   shell) exec "${SHELL:-/bin/bash}";;
   doctor)
     printf 'DWS profile: %s\nConfig: %s/%s\n' "$profile" "$config" "$NVIM_APPNAME"
-    for tool in nvim tmux git rg fd node npm tree-sitter lazygit k9s lazydocker btop fzf shellcheck kubectl helm terraform ansible-playbook aws docker; do
-      if command -v "$tool" >/dev/null; then printf 'OK   %-19s %s\n' "$tool" "$(command -v "$tool")"; else printf 'MISS %s (may be optional)\n' "$tool"; fi
-    done
-    "$nvim" --version | sed -n '1p'
-    tmux -V
+    failures=0
+    check_path() {
+      local label=$1 path=$2 kind=$3
+      if [[ $kind == file && -f $path || $kind == executable && -x $path ]]; then
+        printf 'OK       %-19s %s\n' "$label" "$path"
+      else
+        printf 'MISSING  %-19s %s\n' "$label" "$path"
+        failures=$((failures+1))
+      fi
+    }
+    check_tools() {
+      local category=$1 tool path
+      shift
+      for tool in "$@"; do
+        if path=$(command -v "$tool"); then
+          printf 'OK       %-19s %s\n' "$tool" "$path"
+        elif [[ $category == required ]]; then
+          printf 'MISSING  %-19s required\n' "$tool"
+          failures=$((failures+1))
+        else
+          printf 'ABSENT   %-19s %s\n' "$tool" "$category"
+        fi
+      done
+    }
+    printf '\nRequired\n'
+    check_path nvim "$nvim" executable
+    check_path init.lua "$config/$NVIM_APPNAME/init.lua" file
+    check_path tmux.conf "$DWS_TMUX_CONFIG" file
+    check_tools required tmux git jq
     if [[ $profile == full ]]; then
-      [[ ! -f "$config/$NVIM_APPNAME/lazy-lock.json" ]] || printf 'Plugin lock exists\n'
-      printf 'Inside editor: :LazyHealth, :Mason, :checkhealth\n'
-    fi;;
+      check_tools required rg fd node npm tree-sitter cc make
+      printf '\nOptional\n'
+      check_tools optional lazygit k9s lazydocker btop fzf shellcheck
+      if [[ -f "$config/$NVIM_APPNAME/lazy-lock.json" ]]; then
+        printf 'OK       plugin lock\n'
+      else
+        printf 'ABSENT   plugin lock         run dws sync\n'
+      fi
+      printf 'Editor checks: :LazyHealth, :Mason, :checkhealth\n'
+    fi
+    printf '\nExternal CLIs\n'
+    check_tools external kubectl helm terraform ansible-playbook aws docker
+    if [[ -x $nvim ]]; then
+      if ! "$nvim" --version | sed -n '1p'; then failures=$((failures+1)); fi
+    fi
+    if command -v tmux >/dev/null; then
+      if ! tmux -V; then failures=$((failures+1)); fi
+    fi
+    if ((failures)); then
+      printf 'FAIL: %d required checks failed\n' "$failures" >&2
+      exit 1
+    fi
+    printf 'PASS: required paths and tools\n';;
   sync)
     [[ $profile == full ]] || { echo 'Only full profile has plugins'; exit 2; }
     # Lazy install preserves existing lock pins. Restore checks out commits recorded in lock.
-    "$nvim" --headless '+Lazy! install' '+Lazy! restore' '+qa';;
+    "$nvim" --headless '+Lazy! install' '+Lazy! restore' \
+      '+lua if vim.v.errmsg ~= "" then vim.cmd("cquit") end' '+qa';;
   lock)
     [[ $profile == full && $# == 1 ]] || { echo 'Usage: DWS_PROFILE=full dws lock /path/to/repository'; exit 2; }
     [[ -f $1/locks/tools.json ]] || { echo 'Not a DWS repository'; exit 2; }
