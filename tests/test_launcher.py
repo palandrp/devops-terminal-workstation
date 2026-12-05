@@ -210,6 +210,36 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(['set-environment', '-g', 'WSL_INTEROP', path], self.tmux_calls())
 
+    def test_new_epoch_uses_new_socket_and_refuses_nesting_old_server(self):
+        self.fake_tmux()
+        (self.config / 'dws/tmux-epoch').write_text('2\n')
+        result = self.run_dws('full', 'open', '--new', str(self.home))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('new sessions use dws-full-2', result.stderr)
+        self.env['TMUX'] = '/tmp/tmux-test/dws-full-2,1,0'
+        result = self.run_dws('full', 'open', '--new', str(self.home))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in (self.home / 'tmux-log').read_text().splitlines()]
+        self.assertTrue(all(call[:2] == ['-L', 'dws-full-2'] for call in calls))
+
+    def test_open_new_creates_distinct_session(self):
+        self.fake_tmux()
+        result = self.run_dws('full', 'open', '--new', str(self.home))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        new = next(c for c in self.tmux_calls() if c[0] == 'new-session')
+        self.assertRegex(new[new.index('-s') + 1], r'-[0-9a-f]{8}-[0-9]+-[0-9]+$')
+
+    def test_update_dispatches_without_editor(self):
+        (self.config / 'dws-nvim-minimal/init.lua').unlink()
+        helper = self.home / '.local/bin/dws-update'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('#!/bin/sh\nprintf "update-dispatched\\n"\n')
+        helper.chmod(0o755)
+        result = self.run_dws('minimal', 'update')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'update-dispatched')
+        self.assertEqual(self.run_dws('minimal', 'update', 'unexpected').returncode, 2)
+
     def test_reattach_does_not_restart_panes(self):
         self.fake_tmux(existing=True)
         result = self.run_dws('full', 'open', str(self.home))

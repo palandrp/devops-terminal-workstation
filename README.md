@@ -31,6 +31,8 @@ Both profiles use independent Neovim namespaces and tmux sockets. `DWS_PROFILE=m
 | Command | Action |
 |---|---|
 | `dws [open [directory]]` | Create or attach project session |
+| `dws open --new [directory]` | Create another session for the project |
+| `dws update` | Fetch and install upstream updates |
 | `dws edit [files]` | Open Neovim directly |
 | `dws shell` | Shell with DWS environment |
 | `dws list` | List sessions in the active profile |
@@ -39,7 +41,7 @@ Both profiles use independent Neovim namespaces and tmux sockets. `DWS_PROFILE=m
 | `dws lock REPO` | Copy resolved plugin lock into repository |
 | `dws startup list` | Show configured startup commands |
 
-Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `logs`, `ssh` and `tests` windows. The `dev` window opens Neovim on the left and a 50-column terminal on the right (half-width on terminals narrower than 72 columns). Detach preserves running processes across SSH disconnects, not host reboots. Terminate a session with `tmux -L dws-full kill-session -t SESSION` (use `dws-minimal` for Minimal).
+Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `logs`, `ssh` and `tests` windows. The `dev` window opens Neovim on the left and a 50-column terminal on the right (half-width on terminals narrower than 72 columns). Detach preserves running processes across SSH disconnects, not host reboots. Terminate a session with `tmux -L dws-full kill-session -t SESSION` (use `dws-minimal` for Minimal; add the server epoch suffix for later generations).
 
 | tmux (`Ctrl-a`, then) | LazyVim (`Space` = leader) |
 |---|---|
@@ -79,16 +81,26 @@ Infrastructure CLIs, credentials, language runtimes and debug adapters may requi
 
 | Path (default XDG locations) | Contents |
 |---|---|
-| `~/.config/dws/` | Active profile, tmux config, startup commands |
+| `~/.config/dws/` | Active profile, tmux config/epoch, startup commands, plugin root |
 | `~/.config/dws-nvim-{full,minimal}/` | Neovim configuration |
-| `~/.local/share/dws/` | Versioned tools, symlinks, Ansible venv |
-| `~/.local/bin/dws`, `~/.local/bin/dws-keyboard-layout` | Launcher and status helper |
+| `~/.local/share/dws/` | Versioned tools, symlinks, Ansible venv, updater state and plugin generations |
+| `~/.local/bin/dws`, `~/.local/bin/dws-keyboard-layout`, `~/.local/bin/dws-update` | Launcher and helpers |
 
 Existing default Vim, Neovim, tmux, shell, Git, SSH and Kubernetes configuration is not modified. Managed files are backed up on replacement, including a pre-existing launcher. Put local editor overrides in the profile's `local.lua` or version them in this repository. XDG config/data overrides are supported.
 
 Bootstrap uses sudo for system packages. Upstream binaries and plugins run as the installing user. Network access: distro repositories, PyPI, GitHub, nodejs.org and language package registries. Use approved dependencies and read-only kubeconfigs on sensitive systems.
 
 ## Updates and rollback
+
+```sh
+dws update
+dws open --new .  # optional: start another session for the same project
+```
+
+The updater fetches `main` from `https://github.com/palandrp/devops-terminal-workstation.git` into `$XDG_DATA_HOME/dws/update/source.git` (default `~/.local/share/`). The working checkout is not changed. It tracks the installed commit, rejects non-fast-forward updates, serializes concurrent runs and skips unchanged revisions. Workspace-only changes reuse the installed Ansible controller without sudo; provisioning or toolchain changes run the full playbook and may prompt for sudo. The first update establishes the baseline. To use an existing external sudo password file, set `DWS_BECOME_PASSWORD_FILE` to its absolute path; never commit it. `DWS_UPDATE_REPOSITORY` optionally selects a trusted mirror with a `main` branch.
+
+Both installed profiles are updated; the active profile and startup JSON are retained. tmux configuration is reloaded on the active DWS servers without terminating sessions, respawning panes or replaying startup commands. For a release requiring a new server (e.g. immutable settings), increment `locks/tmux-server-epoch`. The updater selects new sockets (`dws-full-N`, `dws-minimal-N`); they start on the next `dws`. Older servers remain running; detach from the old server before opening a new one. Access old sessions with `tmux -L dws-full attach` (epoch 1) or `tmux -L dws-full-N attach` (later epochs). `dws list` lists the active server. New sessions use the updated launcher. Existing editors are not restarted; when a plugin refresh is required, the updater initializes a separate Lazy plugin tree and selects it for new editors. Prior trees are retained. Mason data, editor configuration and tool symlinks remain shared; this is not full release isolation. A failed deployment does not advance the installed commit; retry `dws update` after fixing the error. The update is not a transactional rollback of all files. System tmux upgrades are managed by the OS; DWS never restarts an existing server.
+
 
 `locks/tools.json` pins upstream release versions. Downloaded archives are checked against SHA256 from GitHub release metadata or Node SHASUMS; digests are not independently pinned in the repository. System rg/fd may take precedence. System packages, Mason tools and parser grammars are not locked. LazyVim and lazy.nvim use release tags.
 
@@ -100,7 +112,7 @@ git add locks/lazy-lock.json
 git commit -m 'Lock Neovim plugins'
 ```
 
-Bootstrap restores a committed plugin lock. Test updates on a branch; use `:Lazy update` and recapture the lock. To roll back, check out the previous repository commit and rerun bootstrap; retain its plugin lock. Versioned binary payloads remain on disk. Restart affected sessions to refresh their environment.
+Bootstrap restores a committed plugin lock. Test updates on a branch; use `:Lazy update` and recapture the lock. To roll back, check out the previous repository commit and rerun bootstrap; retain its plugin lock. Versioned binary payloads remain on disk. Existing panes retain their process environment. Open a new session to use the updated environment. Manual rollback changes the installation outside the updater; its next run will reconcile against the recorded upstream baseline only after removing `$XDG_DATA_HOME/dws/update/installed` (default `~/.local/share/`).
 
 ## Validation
 

@@ -7,11 +7,13 @@
   vars:
     dws_profile: full
     dws_warmup: true
+    dws_activate_profile: true
     dws_home: "{{ ansible_env.HOME }}"
     dws_data: "{{ ansible_env.XDG_DATA_HOME | default(dws_home + '/.local/share', true) }}/dws"
     dws_config: "{{ ansible_env.XDG_CONFIG_HOME | default(dws_home + '/.config', true) }}"
   pre_tasks:
     - name: Validate platform and profile
+      tags: always
       ansible.builtin.assert:
         that:
           - dws_profile in ['full', 'minimal']
@@ -21,4 +23,5 @@
   roles:
     - packages
     - toolchain
-    - workspace
+    - role: workspace
+      tags: workspace

@@ -21,12 +21,19 @@ export EDITOR=nvim VISUAL=nvim
 nvim="$data/bin/nvim"
 command=${1:-open}; (($# == 0)) || shift
 case "$command" in
-  doctor|startup|help|-h|--help) ;;
+  doctor|startup|update|help|-h|--help) ;;
   *) [[ -f "$config/$NVIM_APPNAME/init.lua" && -x "$nvim" ]] || {
     echo "Profile $profile not installed. Run bootstrap.sh --profile $profile." >&2; exit 1;
   };;
 esac
 startup_file="$config/dws/startup-$profile.json"
+select_socket() {
+  local epoch=1
+  if [[ -f $config/dws/tmux-epoch ]]; then epoch=$(<"$config/dws/tmux-epoch"); fi
+  [[ $epoch =~ ^[1-9][0-9]{0,5}$ ]] || { echo 'Invalid tmux server epoch' >&2; return 1; }
+  socket_name=dws-$profile
+  [[ $epoch == 1 ]] || socket_name+=-$epoch
+}
 startup_target() {
   case "$1" in
     dev|git|k8s|infra|logs|ssh|tests) return 0;;
@@ -78,6 +85,9 @@ startup_execute() {
   return "$rc"
 }
 case "$command" in
+  update)
+    [[ $# == 0 ]] || { echo 'Usage: dws update' >&2; exit 2; }
+    exec "$HOME/.local/bin/dws-update";;
   startup)
     command -v jq >/dev/null || { echo 'dws startup requires jq' >&2; exit 1; }
     action=${1:-list}; (($# == 0)) || shift
@@ -179,17 +189,23 @@ case "$command" in
     [[ -f $1/locks/tools.json ]] || { echo 'Not a DWS repository'; exit 2; }
     cp -- "$config/$NVIM_APPNAME/lazy-lock.json" "$1/locks/lazy-lock.json"
     echo 'Lock copied. Review and commit locks/lazy-lock.json.';;
-  list) exec tmux -L "dws-$profile" list-sessions;;
+  list)
+    select_socket
+    exec tmux -L "$socket_name" list-sessions;;
   open)
-    [[ $# -le 1 ]] || { echo 'Usage: dws open [directory]'; exit 2; }
+    fresh=false
+    if [[ ${1:-} == --new ]]; then fresh=true; shift; fi
+    [[ $# -le 1 ]] || { echo 'Usage: dws open [--new] [directory]' >&2; exit 2; }
     root=$(cd -- "${1:-.}" && pwd -P)
     name=$(basename -- "$root" | tr -cs '[:alnum:]_-' '_'); name=${name:0:45}
     hash=$(printf '%s' "$root" | sha256sum); name="${name:-project}-${hash:0:8}"
-    tm=(tmux -L "dws-$profile" -f "$DWS_TMUX_CONFIG")
+    if [[ $fresh == true ]]; then name="$name-$BASHPID-$RANDOM"; fi
+    select_socket
+    tm=(tmux -L "$socket_name" -f "$DWS_TMUX_CONFIG")
     if [[ -n ${TMUX:-} ]]; then
       socket=${TMUX%%,*}
-      if [[ ${socket##*/} != dws-$profile ]]; then
-        echo 'Detach from your other tmux session first, or use dws edit.' >&2; exit 1
+      if [[ ${socket##*/} != "$socket_name" ]]; then
+        echo "Detach from the current tmux server first; new sessions use $socket_name. Existing sessions remain available." >&2; exit 1
       fi
     fi
     if ! "${tm[@]}" has-session -t "=$name" 2>/dev/null; then
@@ -221,7 +237,7 @@ case "$command" in
     exec "${tm[@]}" attach-session -t "=$name";;
   -h|--help|help)
     cat <<'HELP'
-Usage: dws [open [directory] | edit [files] | shell | doctor | sync | lock REPO | list | startup ...]
+Usage: dws [open [--new] [directory] | edit [files] | shell | doctor | sync | lock REPO | list | update | startup ...]
 Startup: dws startup list | set TARGET WD COMMAND | unset TARGET | run TARGET
 Targets: dev (right pane), git, k8s, infra, logs, ssh, tests.
 DWS_PROFILE=full|minimal overrides the active profile. Profiles use separate tmux servers.

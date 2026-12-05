@@ -15,6 +15,12 @@
     dest: "{{ dws_home }}/.local/bin/dws"
     mode: '0755'
     backup: true
+- name: Install update helper
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/scripts/update.sh"
+    dest: "{{ dws_home }}/.local/bin/dws-update"
+    mode: '0755'
+    backup: true
 - name: Install keyboard layout status helper
   ansible.builtin.copy:
     src: bin/dws-keyboard-layout
@@ -27,6 +33,13 @@
     dest: "{{ dws_config }}/dws/tmux.conf"
     mode: '0644'
     backup: true
+- name: Initialize tmux server epoch
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/locks/tmux-server-epoch"
+    dest: "{{ dws_config }}/dws/tmux-epoch"
+    mode: '0644'
+    force: false
+  when: dws_activate_profile | bool
 - name: Deploy plugin-free Neovim profile
   ansible.builtin.copy:
     src: nvim-minimal/init.lua
@@ -61,6 +74,7 @@
       - sync
   environment:
     DWS_PROFILE: full
+    DWS_LAZY_ROOT: "{{ ansible_env.DWS_LAZY_ROOT | default('') }}"
   changed_when: false
   when: dws_profile == 'full' and dws_warmup | bool
 - name: Validate installed editor in clean mode
@@ -76,3 +90,4 @@
     content: "{{ dws_profile }}\n"
     dest: "{{ dws_config }}/dws/profile"
     mode: '0644'
+  when: dws_activate_profile | bool

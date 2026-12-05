@@ -2,7 +2,7 @@
 - name: Install base packages on Debian family
   become: true
   ansible.builtin.apt:
-    name: [git, curl, ca-certificates, tmux, unzip, xz-utils, tar, gzip, vim, python3, jq]
+    name: [git, curl, ca-certificates, tmux, unzip, xz-utils, tar, gzip, vim, python3, jq, util-linux]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -10,7 +10,7 @@
 - name: Install base packages on Red Hat family
   become: true
   ansible.builtin.dnf:
-    name: [git, curl, ca-certificates, tmux, unzip, xz, tar, gzip, vim-enhanced, python3, jq]
+    name: [git, curl, ca-certificates, tmux, unzip, xz, tar, gzip, vim-enhanced, python3, jq, util-linux]
     state: present
   when: ansible_os_family == 'RedHat'
 - name: Install full build dependencies on Debian family
