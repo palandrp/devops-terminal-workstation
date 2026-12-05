@@ -213,6 +213,10 @@ case "$command" in
       "${tm[@]}" select-window -t "=$name:dev"
       "${tm[@]}" select-pane -t "=$name:dev.1"
     fi
+    # Refresh the Windows interop socket when attaching from a new WSL shell.
+    if [[ -z ${SSH_CONNECTION:-} && -n ${WSL_INTEROP:-} && -S $WSL_INTEROP ]]; then
+      "${tm[@]}" set-environment -g WSL_INTEROP "$WSL_INTEROP"
+    fi
     if [[ -n ${TMUX:-} ]]; then exec "${tm[@]}" switch-client -t "=$name"; fi
     exec "${tm[@]}" attach-session -t "=$name";;
   -h|--help|help)

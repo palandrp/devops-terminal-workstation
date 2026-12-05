@@ -50,6 +50,10 @@ Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `lo
 
 Full supports cross-pane `Ctrl-h/j/k/l`, `Space D m` (Mason), `Space D l` (Lazy). Minimal: `Space e/w/q/t/ff` for explorer/save/quit/terminal/find.
 
+## Keyboard layout
+
+The tmux status line displays the input language next to the clock. Under local WSL2, Windows PowerShell queries the foreground window's keyboard layout (e.g. `EN`, `RU`, `HY`); Windows interop must be enabled. Updates are sampled every 500 ms and rendered at most once per second. When focus moves to another Windows application, its input language is reported instead. On native X11, an optional `xkb-switch` reports XKB layout codes (`US`, `RU`, etc.). Remote tmux servers cannot determine the SSH client’s layout; unsupported local environments and failed detectors report `--`. The indicator is intended for local sessions. No keyboard hooks or keystroke capture are used. For an existing session, reload the tmux configuration with `Ctrl-a r` after installation.
+
 ## Terminal startup commands
 
 ```sh
@@ -78,7 +82,7 @@ Infrastructure CLIs, credentials, language runtimes and debug adapters may requi
 | `~/.config/dws/` | Active profile, tmux config, startup commands |
 | `~/.config/dws-nvim-{full,minimal}/` | Neovim configuration |
 | `~/.local/share/dws/` | Versioned tools, symlinks, Ansible venv |
-| `~/.local/bin/dws` | Launcher |
+| `~/.local/bin/dws`, `~/.local/bin/dws-keyboard-layout` | Launcher and status helper |
 
 Existing default Vim, Neovim, tmux, shell, Git, SSH and Kubernetes configuration is not modified. Managed files are backed up on replacement, including a pre-existing launcher. Put local editor overrides in the profile's `local.lua` or version them in this repository. XDG config/data overrides are supported.
 

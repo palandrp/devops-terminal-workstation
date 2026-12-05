@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -o pipefail
+export LC_ALL=C
+unknown() { printf '%s\n' '--'; }
+
+# SSH transports keystrokes, not the client's input language.
+if [[ -n ${SSH_CONNECTION:-} || -n ${SSH_TTY:-} ]]; then
+  unknown
+  exit 0
+fi
+kernel=$(uname -r 2>/dev/null) || kernel=''
+if [[ -n ${WSL_DISTRO_NAME:-} || ${kernel,,} == *microsoft* ]]; then
+  ps=$(command -v powershell.exe) || { unknown; exit 0; }
+  # tmux consumes the latest output line from a running status job. Bound the
+  # lifetime so a detached client cannot leave an indefinite Windows process.
+  read -r -d '' script <<'PS' || :
+$ErrorActionPreference = 'Stop'
+try {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DwsKeyboard {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
+    [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint threadId);
+}
+'@
+    for ($i = 0; $i -lt 40; $i++) {
+        $label = '--'
+        try {
+            $window = [DwsKeyboard]::GetForegroundWindow()
+            if ($window -ne [IntPtr]::Zero) {
+                $thread = [DwsKeyboard]::GetWindowThreadProcessId($window, [IntPtr]::Zero)
+                if ($thread -ne 0) {
+                    $layout = [DwsKeyboard]::GetKeyboardLayout($thread)
+                    if ($layout -ne [IntPtr]::Zero) {
+                        $lang = [int]($layout.ToInt64() -band 0xffff)
+                        $label = [Globalization.CultureInfo]::GetCultureInfo($lang).TwoLetterISOLanguageName.ToUpperInvariant()
+                        if ($lang -eq 0 -or $label -eq 'IV') { $label = '--' }
+                    }
+                }
+            }
+        } catch { $label = '--' }
+        [Console]::WriteLine($label)
+        [Console]::Out.Flush()
+        Start-Sleep -Milliseconds 500
+    }
+} catch {
+    [Console]::WriteLine('--')
+    exit 1
+}
+PS
+  encoded=$(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 -w0) || { unknown; exit 0; }
+  timeout 30s "$ps" -NoLogo -NoProfile -NonInteractive -EncodedCommand "$encoded" 2>/dev/null |
+    {
+      seen=0
+      while IFS= read -r line; do
+        seen=1
+        line=${line%$'\r'}
+        if [[ $line =~ ^([A-Z]{2,3}|--)$ ]]; then printf '%s\n' "$line"; else unknown; fi
+      done
+      if (( ! seen )); then exit 1; fi
+    } || unknown
+elif [[ -n ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} ]] && command -v xkb-switch >/dev/null; then
+  layout=$(timeout 2s xkb-switch -p 2>/dev/null) || { unknown; exit 0; }
+  layout=${layout%%\(*}
+  if [[ $layout =~ ^[a-z]{2,3}$ ]]; then printf '%s\n' "${layout^^}"; else unknown; fi
+else
+  unknown
+fi

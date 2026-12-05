@@ -15,6 +15,12 @@
     dest: "{{ dws_home }}/.local/bin/dws"
     mode: '0755'
     backup: true
+- name: Install keyboard layout status helper
+  ansible.builtin.copy:
+    src: bin/dws-keyboard-layout
+    dest: "{{ dws_home }}/.local/bin/dws-keyboard-layout"
+    mode: '0755'
+    backup: true
 - name: Deploy namespaced tmux configuration
   ansible.builtin.copy:
     src: tmux/tmux.conf

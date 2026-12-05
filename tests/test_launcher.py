@@ -1,6 +1,7 @@
 import os
 import json
 import stat
+import socket
 import pathlib
 import shutil
 import subprocess
@@ -197,6 +198,17 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         split = next(c for c in self.tmux_calls() if c[0] == 'split-window')
         self.assertEqual(split[1:4], ['-h', '-l', '30'])
+
+    def test_reattach_refreshes_wsl_interop_socket(self):
+        self.fake_tmux(existing=True)
+        sock = socket.socket(socket.AF_UNIX)
+        self.addCleanup(sock.close)
+        path = str(self.home / 'interop')
+        sock.bind(path)
+        self.env['WSL_INTEROP'] = path
+        result = self.run_dws('full', 'open', str(self.home))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(['set-environment', '-g', 'WSL_INTEROP', path], self.tmux_calls())
 
     def test_reattach_does_not_restart_panes(self):
         self.fake_tmux(existing=True)
