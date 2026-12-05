@@ -37,8 +37,9 @@ Both profiles use independent Neovim namespaces and tmux sockets. `DWS_PROFILE=m
 | `dws doctor` | Check required paths/tools; exit 1 on failure |
 | `dws sync` | Install/restore Full plugins |
 | `dws lock REPO` | Copy resolved plugin lock into repository |
+| `dws startup list` | Show configured startup commands |
 
-Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `logs`, `ssh` and `tests` windows. Only `dev` starts the editor. Detach preserves running processes across SSH disconnects, not host reboots. Terminate a session with `tmux -L dws-full kill-session -t SESSION` (use `dws-minimal` for Minimal).
+Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `logs`, `ssh` and `tests` windows. The `dev` window opens Neovim on the left and a 50-column terminal on the right (half-width on terminals narrower than 72 columns). Detach preserves running processes across SSH disconnects, not host reboots. Terminate a session with `tmux -L dws-full kill-session -t SESSION` (use `dws-minimal` for Minimal).
 
 | tmux (`Ctrl-a`, then) | LazyVim (`Space` = leader) |
 |---|---|
@@ -49,17 +50,32 @@ Sessions are keyed by project path and contain `dev`, `git`, `k8s`, `infra`, `lo
 
 Full supports cross-pane `Ctrl-h/j/k/l`, `Space D m` (Mason), `Space D l` (Lazy). Minimal: `Space e/w/q/t/ff` for explorer/save/quit/terminal/find.
 
+## Terminal startup commands
+
+```sh
+dws startup set dev "$HOME/hermes-agent-platform" 'make tui'
+dws startup list
+dws startup set logs . 'journalctl -f'
+dws startup unset logs
+```
+
+Targets: `dev` (right pane), `git`, `k8s`, `infra`, `logs`, `ssh`, `tests`. Each accepts one Bash command string and a working directory. Absolute paths and `~/` are supported; relative paths resolve from the project root on session creation. Use `.` for the project root. Commands run as the current user with the inherited environment, then leave an interactive shell in the working directory. A failed command or missing directory leaves the pane open with a diagnostic.
+
+Configuration: `$XDG_CONFIG_HOME/dws/startup-<profile>.json` (default `~/.config/dws/`); per-user, per-profile, shared by all projects, retained by bootstrap. Only configure commands trusted to run automatically. No commands are configured by default. New sessions use the saved configuration; reattaching does not rerun it. `dws startup run dev` executes the configured command manually (without changing the calling shell's directory).
+
+To change an existing two-pane `dev` layout without stopping either process, switch to that window and run `tmux select-layout even-horizontal && tmux resize-pane -t 2 -x 50`. tmux can adjust pane widths when the client is resized.
+
 ## Toolchain
 
 Full enables language integrations for Ansible, Docker, Go, Helm, JSON, Markdown, Python, Terraform, YAML and Bash. YAML schema associations cover Kubernetes 1.35 manifests under `k8s/` and `manifests/`, GitHub Actions and GitLab CI. Add CRD schemas as needed; validate Helm templates with `helm lint` / `helm template`. Format on save is disabled.
 
-Infrastructure CLIs, credentials, language runtimes and debug adapters may require separate installation. Check `:LazyHealth`, `:Mason`, `:checkhealth vim.lsp` and the relevant filetypes. `dws doctor` checks paths and CLI availability, not LSP or debugger readiness. No infrastructure commands run automatically.
+Infrastructure CLIs, credentials, language runtimes and debug adapters may require separate installation. Check `:LazyHealth`, `:Mason`, `:checkhealth vim.lsp` and the relevant filetypes. `dws doctor` checks paths and CLI availability, not LSP or debugger readiness. Infrastructure commands run automatically only if explicitly configured via `dws startup`.
 
 ## Managed paths
 
 | Path (default XDG locations) | Contents |
 |---|---|
-| `~/.config/dws/` | Active profile, tmux config |
+| `~/.config/dws/` | Active profile, tmux config, startup commands |
 | `~/.config/dws-nvim-{full,minimal}/` | Neovim configuration |
 | `~/.local/share/dws/` | Versioned tools, symlinks, Ansible venv |
 | `~/.local/bin/dws` | Launcher |

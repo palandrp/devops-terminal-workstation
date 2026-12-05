@@ -21,12 +21,97 @@ export EDITOR=nvim VISUAL=nvim
 nvim="$data/bin/nvim"
 command=${1:-open}; (($# == 0)) || shift
 case "$command" in
-  doctor|help|-h|--help) ;;
+  doctor|startup|help|-h|--help) ;;
   *) [[ -f "$config/$NVIM_APPNAME/init.lua" && -x "$nvim" ]] || {
     echo "Profile $profile not installed. Run bootstrap.sh --profile $profile." >&2; exit 1;
   };;
 esac
+startup_file="$config/dws/startup-$profile.json"
+startup_target() {
+  case "$1" in
+    dev|git|k8s|infra|logs|ssh|tests) return 0;;
+    *) echo "Invalid startup target: $1" >&2; return 2;;
+  esac
+}
+startup_read() {
+  if [[ ! -e $startup_file ]]; then
+    printf '{}\n'
+    return
+  fi
+  jq -ce 'select(type == "object" and all(to_entries[];
+    (.key | IN("dev", "git", "k8s", "infra", "logs", "ssh", "tests")) and
+    (.value | type == "object" and (.working_directory | type == "string") and
+     (.command | type == "string" and length > 0))))' "$startup_file" || {
+    echo "Invalid startup configuration: $startup_file" >&2; return 1;
+  }
+}
+startup_write() {
+  local tmp
+  mkdir -p -- "$config/dws" || return
+  tmp=$(mktemp "$config/dws/.startup-$profile.XXXXXX") || return
+  if ! printf '%s\n' "$1" > "$tmp" || ! mv -f -- "$tmp" "$startup_file"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+startup_execute() {
+  local cfg entry wd cmd rc=0
+  cfg=$(startup_read) || return
+  entry=$(jq -c --arg target "$1" '.[$target] // null' <<< "$cfg") || return
+  if [[ $entry == null ]]; then return 0; fi
+  wd=$(jq -r '.working_directory' <<< "$entry") || return
+  cmd=$(jq -r '.command' <<< "$entry") || return
+  case "$wd" in
+    '~') wd=$HOME;;
+    '~/'*) wd="$HOME/${wd:2}";;
+    '') wd=.;;
+  esac
+  if ! cd -- "$wd"; then
+    printf 'DWS startup %s: cannot enter %s\n' "$1" "$wd" >&2
+    return 1
+  fi
+  printf 'DWS startup %s: %s\n' "$1" "$cmd"
+  # Keep the pane wrapper alive if the foreground command is interrupted.
+  trap ':' INT
+  /bin/bash -c "$cmd" || rc=$?
+  trap - INT
+  return "$rc"
+}
 case "$command" in
+  startup)
+    command -v jq >/dev/null || { echo 'dws startup requires jq' >&2; exit 1; }
+    action=${1:-list}; (($# == 0)) || shift
+    case "$action" in
+      list)
+        [[ $# == 0 ]] || exit 2
+        startup_read | jq .;;
+      set)
+        [[ $# == 3 && -n $3 ]] || { echo "Usage: dws startup set TARGET WORKING_DIRECTORY 'COMMAND'" >&2; exit 2; }
+        startup_target "$1"
+        cfg=$(startup_read)
+        cfg=$(jq --arg target "$1" --arg wd "$2" --arg cmd "$3" \
+          '.[$target] = {working_directory: $wd, command: $cmd}' <<< "$cfg")
+        startup_write "$cfg"
+        printf 'Saved startup target: %s (%s)\n' "$1" "$profile";;
+      unset)
+        [[ $# == 1 ]] || { echo 'Usage: dws startup unset TARGET' >&2; exit 2; }
+        startup_target "$1"
+        cfg=$(startup_read)
+        cfg=$(jq --arg target "$1" 'del(.[$target])' <<< "$cfg")
+        startup_write "$cfg";;
+      run|pane)
+        [[ $# == 1 ]] || { echo 'Usage: dws startup run TARGET' >&2; exit 2; }
+        startup_target "$1"
+        if [[ $action == run ]]; then
+          startup_execute "$1"
+        else
+          rc=0
+          startup_execute "$1" || rc=$?
+          if ((rc)); then printf 'DWS startup %s: exit %s\n' "$1" "$rc" >&2; fi
+          exec "${SHELL:-/bin/bash}"
+        fi;;
+      *) echo 'Usage: dws startup [list | set TARGET WD COMMAND | unset TARGET | run TARGET]' >&2; exit 2;;
+    esac;;
   edit|e) exec "$nvim" "$@";;
   shell) exec "${SHELL:-/bin/bash}";;
   doctor)
@@ -108,10 +193,22 @@ case "$command" in
       fi
     fi
     if ! "${tm[@]}" has-session -t "=$name" 2>/dev/null; then
-      "${tm[@]}" new-session -d -s "$name" -n dev -c "$root" 'dws edit .; exec "${SHELL:-/bin/bash}"'
-      "${tm[@]}" split-window -v -l 25% -t "=$name:dev" -c "$root"
+      # Match the initial window to the attaching terminal, not tmux's detached default.
+      rows=24; cols=80
+      if [[ -n ${TMUX:-} ]]; then
+        size=$("${tm[@]}" display-message -p '#{client_height} #{client_width}') || size=''
+      else
+        size=$(stty size 2>/dev/null </dev/tty) || size=''
+      fi
+      if [[ $size =~ ^([1-9][0-9]*)[[:space:]]+([1-9][0-9]*)$ ]]; then
+        rows=${BASH_REMATCH[1]}; cols=${BASH_REMATCH[2]}
+      fi
+      width=50
+      if ((cols < 72)); then width=$((cols / 2)); fi
+      "${tm[@]}" new-session -d -x "$cols" -y "$rows" -s "$name" -n dev -c "$root" 'dws edit .; exec "${SHELL:-/bin/bash}"'
+      "${tm[@]}" split-window -h -l "$width" -t "=$name:dev" -c "$root" 'exec dws startup pane dev'
       for window in git k8s infra logs ssh tests; do
-        "${tm[@]}" new-window -d -t "=$name:" -n "$window" -c "$root"
+        "${tm[@]}" new-window -d -t "=$name:" -n "$window" -c "$root" "exec dws startup pane $window"
       done
       "${tm[@]}" select-window -t "=$name:dev"
       "${tm[@]}" select-pane -t "=$name:dev.1"
@@ -120,7 +217,9 @@ case "$command" in
     exec "${tm[@]}" attach-session -t "=$name";;
   -h|--help|help)
     cat <<'HELP'
-Usage: dws [open [directory] | edit [files] | shell | doctor | sync | lock REPO | list]
+Usage: dws [open [directory] | edit [files] | shell | doctor | sync | lock REPO | list | startup ...]
+Startup: dws startup list | set TARGET WD COMMAND | unset TARGET | run TARGET
+Targets: dev (right pane), git, k8s, infra, logs, ssh, tests.
 DWS_PROFILE=full|minimal overrides the active profile. Profiles use separate tmux servers.
 Prefix Ctrl-a: d detach, c window, | horizontal split, - vertical split, r reload.
 HELP
